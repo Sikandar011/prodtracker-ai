@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="it" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>25:00 | ProdTracker</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['"DM Mono"', 'monospace'],
+            body:    ['"IBM Plex Sans"', 'sans-serif'],
+          },
+          colors: {
+            brand:   { 400: '#fb923c', 500: '#f97316', 600: '#ea580c' },
+            surface: {
+              950: '#020617',
+              900: '#0f172a',
+              800: '#1e293b',
+              700: '#334155',
+              600: '#475569',
+            }
+          },
+          animation: { 'pulse-slow': 'pulse 3s cubic-bezier(0.4,0,0.6,1) infinite' }
+        }
+      }
+    }
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0; padding: 0;
+      background-color: #020617;
+      color: #f1f5f9;
+      font-family: 'IBM Plex Sans', sans-serif;
+      min-height: 100vh;
+    }
+
+    body::after {
+      content: '';
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(rgba(249,115,22,0.022) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(249,115,22,0.022) 1px, transparent 1px);
+      background-size: 48px 48px;
+      pointer-events: none; z-index: 0;
+    }
+
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #f97316; }
+
+    /* ---- Timer ring ---- */
+    .timer-ring-track { stroke: #1e293b; fill: none; }
+    .timer-ring-progress {
+      fill: none; stroke: #f97316; stroke-linecap: round;
+      transition: stroke-dashoffset 0.5s linear, stroke 0.4s ease;
+      transform-origin: center; transform: rotate(-90deg);
+    }
+    .timer-ring-progress.break-mode      { stroke: #06b6d4; }
+    .timer-ring-progress.long-break-mode { stroke: #a78bfa; }
+
+    /* ---- Cards ---- */
+    .card {
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 1rem;
+    }
+    .card-inner {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 0.75rem;
+    }
+
+    /* ---- Glow ---- */
+    .glow-brand {
+      box-shadow:
+        0 0 0 1px rgba(249,115,22,0.1),
+        0 0 28px rgba(249,115,22,0.06),
+        inset 0 1px 0 rgba(255,255,255,0.025);
+    }
+
+    /* ---- Task items ---- */
+    .task-item {
+      transition: background 0.15s ease, border-color 0.15s ease;
+      border-left: 2px solid transparent;
+    }
+    .task-item:hover          { border-left-color: rgba(249,115,22,0.32); background: rgba(249,115,22,0.035); }
+    .task-item.active-task    { border-left-color: #f97316; background: rgba(249,115,22,0.06); }
+    .task-item.completed-task { opacity: 0.38; }
+    .task-item.completed-task .task-title { text-decoration: line-through; }
+
+    /* ---- Pomodoro dots ---- */
+    .pdot       { width: 7px; height: 7px; border-radius: 50%; background: #f97316; display: inline-block; }
+    .pdot.empty { background: transparent; border: 1px solid #334155; }
+
+    /* ---- Category badges ---- */
+    .cat-work     { background: rgba(239,68,68,0.11);  color: #fca5a5; border: 1px solid rgba(239,68,68,0.18);  }
+    .cat-studio   { background: rgba(168,85,247,0.11); color: #d8b4fe; border: 1px solid rgba(168,85,247,0.18); }
+    .cat-personal { background: rgba(16,185,129,0.11); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.18); }
+
+    /* ---- Filter tab ---- */
+    .filter-tab.active {
+      background: rgba(249,115,22,0.13);
+      color: #fb923c;
+      border-color: rgba(249,115,22,0.26);
+    }
+
+    /* ---- Section accent bar ---- */
+    .section-accent {
+      display: inline-block; width: 3px; height: 15px;
+      background: linear-gradient(to bottom, #f97316, #ea580c);
+      border-radius: 2px; margin-right: 10px; vertical-align: middle;
+    }
+
+    /* ---- Stat card ---- */
+    .stat-card {
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      border: 1px solid #334155;
+      border-radius: 0.75rem;
+      transition: border-color 0.2s ease;
+    }
+    .stat-card:hover { border-color: #475569; }
+
+    /* ---- Toast ---- */
+    #toast {
+      transition: transform 0.38s cubic-bezier(0.16,1,0.3,1), opacity 0.38s ease;
+      transform: translateY(72px); opacity: 0;
+      pointer-events: none;
+    }
+    #toast.show { transform: translateY(0); opacity: 1; pointer-events: auto; }
+    #toast-bar {
+      position: absolute; bottom: 0; left: 0;
+      height: 2px; width: 100%;
+      transform-origin: left;
+    }
+
+    /* ---- Start button states ---- */
+    #startPauseBtn.state-start  {
+      background: #f97316;
+      box-shadow: 0 0 0 1px rgba(249,115,22,0.45), 0 6px 20px rgba(249,115,22,0.2);
+      color: #fff;
+    }
+    #startPauseBtn.state-pause  {
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #94a3b8;
+      box-shadow: none;
+    }
+    #startPauseBtn.state-resume {
+      background: #059669;
+      box-shadow: 0 0 0 1px rgba(5,150,105,0.45), 0 6px 20px rgba(5,150,105,0.18);
+      color: #fff;
+    }
+
+    /* ---- Milestone badge ---- */
+    .milestone-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 12px; border-radius: 99px;
+      background: rgba(245,158,11,0.13);
+      border: 1px solid rgba(245,158,11,0.28);
+      color: #fcd34d;
+      font-size: 11px; font-family: 'DM Mono', monospace;
+      letter-spacing: 0.04em;
+      animation: slideIn 0.35s ease-out both;
+    }
+
+    /* ---- Animations ---- */
+    @keyframes fadeIn  { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes slideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes ringPing { from { transform: scale(1); opacity: 1; } to { transform: scale(1.65); opacity: 0; } }
+    @keyframes timerGlow {
+      0%, 100% { text-shadow: 0 0 18px rgba(249,115,22,0.22); }
+      50%       { text-shadow: 0 0 34px rgba(249,115,22,0.5);  }
+    }
+    @keyframes flicker {
+      0%, 100% { transform: scaleY(1)    rotate(-1deg); }
+      50%       { transform: scaleY(1.1) rotate(1deg);  }
+    }
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateX(-6px); }
+      to   { opacity: 1; transform: translateX(0);     }
+    }
+    @keyframes checkPop {
+      0%   { transform: scale(0.6); opacity: 0; }
+      60%  { transform: scale(1.2); }
+      100% { transform: scale(1);   opacity: 1; }
+    }
+
+    .animate-fade-in  { animation: fadeIn  0.4s  ease-out both; }
+    .animate-slide-up { animation: slideUp 0.32s ease-out both; }
+
+    .timer-display { font-family: 'DM Mono', monospace; }
+    .timer-running .timer-display { animation: timerGlow 2s ease-in-out infinite; }
+    .streak-fire   { animation: flicker 1.3s ease-in-out infinite; display: inline-block; }
+
+    #statsChart { max-height: 176px; }
+
+    /* ---- Completion flash on task row ---- */
+    @keyframes completionFlash {
+      0%   { background: rgba(16,185,129,0.18); }
+      100% { background: transparent; }
+    }
+    .task-item.flash-complete { animation: completionFlash 0.7s ease-out forwards; }
+  </style>
+</head>
+
+<body class="relative z-10">
+
+  <!-- HEADER -->
+  <header class="relative z-20 flex items-center justify-between px-6 py-4 border-b border-slate-800 backdrop-blur-sm sticky top-0" style="background:rgba(2,6,23,0.88);">
+    <div class="flex items-center gap-3">
+      <div class="relative flex items-center justify-center w-8 h-8">
+        <div class="absolute inset-0 rounded-md bg-brand-500/15 animate-pulse-slow"></div>
+        <svg class="relative w-5 h-5 text-brand-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6l4 2m6-2a10 10 0 11-20 0 10 10 0 0120 0z"/>
+        </svg>
+      </div>
+      <span class="font-display text-sm font-medium tracking-widest text-slate-100 uppercase">Prod<span class="text-brand-400">Tracker</span></span>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <!-- Session mode pill -->
+      <div class="flex items-center gap-2 px-3 py-1.5 rounded-full border" style="background:#0f172a; border-color:#1e293b;">
+        <span class="w-1.5 h-1.5 rounded-full inline-block" id="modeIndicatorDot" style="background:#f97316;"></span>
+        <span class="font-display text-xs text-slate-400 uppercase tracking-widest" id="modeIndicatorLabel">Focus</span>
+      </div>
+      <!-- Dark mode toggle -->
+      <button id="darkToggleBtn" class="w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-200 transition-colors" style="background:#0f172a; border:1px solid #1e293b;">
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN GRID -->
+  <main class="relative z-10 max-w-6xl mx-auto px-4 py-8 grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 items-start">
+
+    <!-- ========================== LEFT COLUMN ========================== -->
+    <div class="flex flex-col gap-6">
+
+      <!-- TIMER CARD -->
+      <section id="timerSection" class="card glow-brand relative overflow-hidden p-8 animate-fade-in">
+        <div class="absolute top-0 left-0 right-0 h-px" style="background:linear-gradient(90deg,transparent,rgba(249,115,22,0.38),transparent);"></div>
+
+        <div class="flex items-center justify-between mb-8">
+          <h2 class="flex items-center text-xs font-body font-semibold text-slate-400 uppercase tracking-widest">
+            <span class="section-accent"></span>Timer Pomodoro
+          </h2>
+          <div class="flex items-center gap-2 text-xs font-display text-slate-500">
+            <span>Sessione</span>
+            <span id="sessionCount" class="px-2 py-0.5 rounded font-medium text-slate-300" style="background:#1e293b;">#1</span>
+          </div>
+        </div>
+
+        <div class="flex flex-col items-center">
+
+          <!-- SVG ring -->
+          <div class="relative" style="width:236px; height:236px;">
+            <svg width="236" height="236" viewBox="0 0 240 240" class="absolute inset-0">
+              <circle class="timer-ring-track"    cx="120" cy="120" r="108" stroke-width="7"/>
+              <circle id="timerRing" class="timer-ring-progress" cx="120" cy="120" r="108" stroke-width="7" stroke-dasharray="678.58" stroke-dashoffset="0"/>
+            </svg>
+            <!-- Ping overlay -->
+            <div id="timerPing" class="absolute inset-0 rounded-full opacity-0 pointer-events-none" style="border:2px solid #f97316;"></div>
+            <!-- Time + label -->
+            <div class="absolute inset-0 flex flex-col items-center justify-center">
+              <div id="timerDisplay"    class="timer-display text-6xl font-medium text-slate-100 tabular-nums tracking-tight">25:00</div>
+              <div id="timerPhaseLabel" class="mt-2 font-display text-xs uppercase tracking-widest text-slate-500">Sessione di Focus</div>
+            </div>
+          </div>
+
+          <!-- Active task badge -->
+          <div id="activeTaskBadge" class="hidden mt-5 px-4 py-2 rounded-full text-sm text-slate-400 font-body flex items-center gap-2" style="background:#1e293b; border:1px solid #334155;">
+            <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:#f97316;"></span>
+            <span id="activeTaskName" class="truncate max-w-[200px]"></span>
+          </div>
+
+          <!-- Controls -->
+          <div class="flex items-center gap-4 mt-8">
+            <button id="resetBtn" title="Reset (R)" class="w-11 h-11 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-200 transition-all" style="background:#1e293b; border:1px solid #334155;">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+              </svg>
+            </button>
+
+            <button id="startPauseBtn" class="state-start relative px-10 py-3.5 rounded-xl font-display text-sm font-medium uppercase tracking-widest transition-all duration-200 active:scale-95">
+              <span id="startPauseBtnLabel">Inizia Focus</span>
+            </button>
+
+            <button id="skipBtn" title="Salta fase (S)" class="w-11 h-11 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-200 transition-all" style="background:#1e293b; border:1px solid #334155;">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7M15 5v14"/>
+              </svg>
+            </button>
+          </div>
+
+          <!-- Mode tabs -->
+          <div class="flex items-center gap-2 mt-6">
+            <button data-mode="work"  class="timer-mode-btn filter-tab active px-4 py-1.5 rounded-lg border text-xs font-display uppercase tracking-widest text-slate-400 transition-all" style="background:#1e293b; border-color:#334155;">Focus  <span class="text-slate-600 ml-1">25m</span></button>
+            <button data-mode="short" class="timer-mode-btn filter-tab        px-4 py-1.5 rounded-lg border text-xs font-display uppercase tracking-widest text-slate-400 transition-all" style="background:#1e293b; border-color:#334155;">Pausa  <span class="text-slate-600 ml-1">5m</span></button>
+            <button data-mode="long"  class="timer-mode-btn filter-tab        px-4 py-1.5 rounded-lg border text-xs font-display uppercase tracking-widest text-slate-400 transition-all" style="background:#1e293b; border-color:#334155;">Riposo <span class="text-slate-600 ml-1">15m</span></button>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- STATS CARD -->
+      <section class="card p-6 animate-fade-in" style="animation-delay:0.08s;">
+        <div class="flex items-center justify-between mb-5">
+          <h2 class="flex items-center text-xs font-body font-semibold text-slate-400 uppercase tracking-widest">
+            <span class="section-accent" style="background:linear-gradient(to bottom,#06b6d4,#0891b2);"></span>Statistiche
+          </h2>
+          <span class="text-xs font-display text-slate-600 uppercase tracking-widest">Ultimi 7 giorni</span>
+        </div>
+
+        <!-- KPI row -->
+        <div class="grid grid-cols-3 gap-3 mb-5">
+          <div class="stat-card p-4">
+            <div class="text-2xl font-display font-medium text-slate-100 tabular-nums" id="statPomodoroOggi">0</div>
+            <div class="text-xs text-slate-500 mt-1">Sessioni oggi</div>
+          </div>
+          <div class="stat-card p-4">
+            <div class="text-2xl font-display font-medium text-slate-100 tabular-nums flex items-center gap-1.5">
+              <span id="statStreak">0</span>
+              <span class="streak-fire text-lg leading-none" id="streakFire">&#128293;</span>
+            </div>
+            <div class="text-xs text-slate-500 mt-1">Giorni streak</div>
+          </div>
+          <div class="stat-card p-4">
+            <div class="text-2xl font-display font-medium text-slate-100 tabular-nums" id="statTaskCompletati">0</div>
+            <div class="text-xs text-slate-500 mt-1">Task chiusi</div>
+          </div>
+        </div>
+
+        <!-- Chart -->
+        <div class="card-inner p-4">
+          <canvas id="statsChart"></canvas>
+        </div>
+
+        <!-- Streak milestone banner -->
+        <div id="streakMilestone" class="hidden mt-4 flex justify-center"></div>
+      </section>
+
+    </div><!-- end left column -->
+
+    <!-- ========================== RIGHT COLUMN ========================== -->
+    <section class="card overflow-hidden animate-fade-in" style="animation-delay:0.04s;">
+
+      <!-- Input header -->
+      <div class="px-5 pt-6 pb-4 border-b border-slate-800">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="flex items-center text-xs font-body font-semibold text-slate-400 uppercase tracking-widest">
+            <span class="section-accent" style="background:linear-gradient(to bottom,#a78bfa,#7c3aed);"></span>Task
+          </h2>
+          <span class="text-xs font-display text-slate-600" id="taskCountBadge">0 task</span>
+        </div>
+
+        <div class="relative">
+          <input id="newTaskInput" type="text" placeholder="Descrivi il tuo prossimo task..." maxlength="80"
+            class="w-full rounded-xl px-4 py-3 pr-28 text-sm font-body text-slate-200 placeholder-slate-600 focus:outline-none transition-all"
+            style="background:#1e293b; border:1px solid #334155;"
+            onfocus="this.style.borderColor='rgba(249,115,22,0.42)'"
+            onblur="this.style.borderColor='#334155'"/>
+          <button id="addTaskBtn" class="absolute right-2 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-lg text-white text-xs font-display uppercase tracking-wider transition-all active:scale-95 hover:bg-orange-400" style="background:#f97316;">
+            + Aggiungi
+          </button>
+        </div>
+
+        <div class="flex items-center gap-3 mt-3">
+          <select id="newTaskCategory" class="flex-1 rounded-lg px-3 py-2 text-xs font-body text-slate-400 focus:outline-none appearance-none cursor-pointer" style="background:#1e293b; border:1px solid #334155;">
+            <option value="work">&#128188; Lavoro</option>
+            <option value="studio">&#128218; Studio</option>
+            <option value="personal">&#127968; Personale</option>
+          </select>
+          <div class="flex items-center gap-2 rounded-lg px-3 py-2" style="background:#1e293b; border:1px solid #334155;">
+            <svg class="w-3.5 h-3.5 text-brand-400 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="10" opacity="0.25"/><circle cx="12" cy="12" r="4"/>
+            </svg>
+            <input id="newTaskPomodoros" type="number" min="1" max="20" value="1"
+              class="w-10 bg-transparent text-xs font-display text-slate-300 text-center focus:outline-none tabular-nums"/>
+            <span class="text-xs text-slate-600 whitespace-nowrap">sessioni</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Filter tabs -->
+      <div class="flex items-center gap-1.5 px-5 py-3 border-b border-slate-800">
+        <button data-filter="all"       class="task-filter filter-tab active px-3 py-1.5 rounded-lg border text-xs font-display uppercase tracking-wider text-slate-400 transition-all" style="background:#1e293b; border-color:#334155;">Tutti</button>
+        <button data-filter="active"    class="task-filter filter-tab        px-3 py-1.5 rounded-lg border text-xs font-display uppercase tracking-wider text-slate-400 transition-all" style="background:#1e293b; border-color:#334155;">Attivi</button>
+        <button data-filter="completed" class="task-filter filter-tab        px-3 py-1.5 rounded-lg border text-xs font-display uppercase tracking-wider text-slate-400 transition-all" style="background:#1e293b; border-color:#334155;">Completati</button>
+      </div>
+
+      <!-- Task list -->
+      <div id="taskList" class="divide-y max-h-[520px] overflow-y-auto" style="border-color:rgba(51,65,85,0.45);">
+        <div id="emptyState" class="flex flex-col items-center justify-center py-16 text-center">
+          <div class="w-12 h-12 rounded-full flex items-center justify-center mb-4" style="background:#1e293b;">
+            <svg class="w-6 h-6 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+          </div>
+          <p class="text-sm font-body text-slate-500">Nessun task da mostrare</p>
+          <p class="text-xs text-slate-600 mt-1">Aggiungi il tuo primo task qui sopra</p>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="px-5 py-3.5 flex items-center justify-between border-t border-slate-800">
+        <span class="text-xs font-body text-slate-600" id="completedSummary">0 completati</span>
+        <button id="clearCompletedBtn" class="text-xs font-body text-slate-600 hover:text-red-400 transition-colors">Rimuovi completati</button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- TOAST -->
+  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-5 py-3.5 rounded-xl shadow-2xl font-body text-sm overflow-hidden" style="background:#0f172a; border:1px solid #1e293b; min-width:270px; max-width:370px;">
+    <span id="toastIcon"    class="text-xl shrink-0">&#127813;</span>
+    <div class="flex flex-col gap-0.5 flex-1 min-w-0">
+      <span id="toastTitle"   class="text-[10px] font-display uppercase tracking-wider" style="color:#64748b;"></span>
+      <span id="toastMessage" class="text-sm text-slate-200 leading-snug"></span>
+    </div>
+    <div id="toast-bar"></div>
+  </div>
+
+  <!-- JAVASCRIPT — all inline -->
+  <script>
+    (function () {
+
+      function formatTime(sec) {
+        var m = Math.floor(sec / 60), s = sec % 60;
+        return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+      }
+      function todayKey()   { return new Date().toISOString().split('T')[0]; }
+      function generateId() { return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+      function safeHtml(str) { var d = document.createElement('div'); d.appendChild(document.createTextNode(str)); return d.innerHTML; }
+      function $(id) { return document.getElementById(id); }
+
+      // ================================================================
+      // AUDIO
+      // ================================================================
+      var Audio = (function () {
+        var ctx = null;
+        function getCtx() {
+          if (!ctx) { ctx = new (window.AudioContext || window.webkitAudioContext)(); }
+          if (ctx.state === 'suspended') { ctx.resume(); }
+          return ctx;
+        }
+        function tone(hz, dur, vol) {
+          try {
+            var ac = getCtx(), o = ac.createOscillator(), g = ac.createGain();
+            o.connect(g); g.connect(ac.destination);
+            o.type = 'sine';
+            o.frequency.setValueAtTime(hz, ac.currentTime);
+            g.gain.setValueAtTime(vol || 0.35, ac.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + dur);
+            o.start(ac.currentTime); o.stop(ac.currentTime + dur);
+          } catch (e) {}
+        }
+        function workEnd() {
+          tone(523.25, 0.35, 0.35);
+          setTimeout(function () { tone(659.25, 0.35, 0.35); }, 220);
+          setTimeout(function () { tone(783.99, 0.55, 0.40); }, 440);
+        }
+        function breakEnd() {
+          tone(440.00, 0.25, 0.28);
+          setTimeout(function () { tone(349.23, 0.45, 0.32); }, 180);
+        }
+        return { workEnd: workEnd, breakEnd: breakEnd };
+      })();
+
+      // ================================================================
+      // STORE
+      // ================================================================
+      var Store = (function () {
+        var KEY = 'prodtracker_v1';
+        var DEF = { tasks: [], sessions: {}, streak: 0, lastActiveDate: null };
+
+        function load() {
+          try {
+            var r = localStorage.getItem(KEY);
+            return r ? Object.assign({}, DEF, JSON.parse(r)) : Object.assign({}, DEF);
+          } catch (e) { return Object.assign({}, DEF); }
+        }
+        function persist(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} }
+
+        var state = load();
+        function get() { return state; }
+        function patch(fn) { state = Object.assign({}, state, fn(state)); persist(state); return state; }
+
+        function addTask(t) { return patch(function (s) { return { tasks: s.tasks.concat([t]) }; }); }
+        function updateTask(id, ch) {
+          return patch(function (s) {
+            return { tasks: s.tasks.map(function (t) { return t.id === id ? Object.assign({}, t, ch) : t; }) };
+          });
+        }
+        function deleteTask(id) {
+          return patch(function (s) { return { tasks: s.tasks.filter(function (t) { return t.id !== id; }) }; });
+        }
+        function deleteDone() {
+          return patch(function (s) { return { tasks: s.tasks.filter(function (t) { return !t.completed; }) }; });
+        }
+        function recordPomodoro(taskId) {
+          return patch(function (s) {
+            var today = todayKey();
+            var sessions = Object.assign({}, s.sessions);
+            sessions[today] = (sessions[today] || 0) + 1;
+            var tasks = s.tasks.map(function (t) {
+              return t.id === taskId
+                ? Object.assign({}, t, { pomodorosCompleted: (t.pomodorosCompleted || 0) + 1 })
+                : t;
+            });
+            var streak = s.streak, last = s.lastActiveDate;
+            if (last !== today) {
+              var yd = new Date(); yd.setDate(yd.getDate() - 1);
+              var yk = yd.toISOString().split('T')[0];
+              streak = (last === yk) ? streak + 1 : 1;
+              last = today;
+            }
+            return { tasks: tasks, sessions: sessions, streak: streak, lastActiveDate: last };
+          });
+        }
+        function last7() {
+          var out = [];
+          for (var i = 6; i >= 0; i--) {
+            var d = new Date(); d.setDate(d.getDate() - i);
+            var k = d.toISOString().split('T')[0];
+            var l = d.toLocaleDateString('it-IT', { weekday: 'short' });
+            out.push({ key: k, label: l, count: state.sessions[k] || 0 });
+          }
+          return out;
+        }
+        return { get: get, addTask: addTask, updateTask: updateTask, deleteTask: deleteTask, deleteDone: deleteDone, recordPomodoro: recordPomodoro, last7: last7 };
+      })();
+
+      // ================================================================
+      // TOAST  — icon + title + message + accent color + progress bar
+      // ================================================================
+      var Toast = (function () {
+        var timer = null;
+        var TYPES = {
+          success: { color: '#10b981', border: 'rgba(16,185,129,0.22)'  },
+          info:    { color: '#06b6d4', border: 'rgba(6,182,212,0.22)'   },
+          warning: { color: '#f59e0b', border: 'rgba(245,158,11,0.22)'  },
+          brand:   { color: '#f97316', border: 'rgba(249,115,22,0.22)'  }
+        };
+
+        function show(icon, title, msg, type, dur) {
+          dur  = dur  || 3800;
+          type = type || 'brand';
+          var t  = TYPES[type] || TYPES.brand;
+          var el = $('toast'), bar = $('toast-bar');
+
+          $('toastIcon').textContent    = icon;
+          $('toastTitle').textContent   = title;
+          $('toastMessage').textContent = msg;
+          $('toastIcon').style.color    = t.color;
+          $('toastTitle').style.color   = t.color;
+          el.style.borderColor          = t.border;
+
+          bar.style.background  = t.color;
+          bar.style.transition  = 'none';
+          bar.style.transform   = 'scaleX(1)';
+          el.classList.add('show');
+
+          if (timer) { clearTimeout(timer); }
+          requestAnimationFrame(function () {
+            requestAnimationFrame(function () {
+              bar.style.transition = 'transform ' + (dur / 1000) + 's linear';
+              bar.style.transform  = 'scaleX(0)';
+            });
+          });
+          timer = setTimeout(function () { el.classList.remove('show'); timer = null; }, dur);
+        }
+
+        return { show: show };
+      })();
+
+      // ================================================================
+      // STATS
+      // ================================================================
+      var Stats = (function () {
+        var chart = null;
+        var MILESTONES = [3, 7, 14, 21, 30, 60, 100];
+
+        function render() {
+          var s = Store.get(), today = todayKey();
+          var done = s.tasks.filter(function (t) { return t.completed; }).length;
+          $('statPomodoroOggi').textContent   = s.sessions[today] || 0;
+          $('statStreak').textContent         = s.streak;
+          $('statTaskCompletati').textContent = done;
+          $('streakFire').style.display       = s.streak > 0 ? 'inline-block' : 'none';
+          renderChart();
+          renderMilestone(s.streak);
+        }
+
+        function renderMilestone(streak) {
+          var el = $('streakMilestone');
+          if (!el) { return; }
+          if (MILESTONES.indexOf(streak) !== -1 && streak > 0) {
+            el.classList.remove('hidden');
+            el.innerHTML = '<span class="milestone-badge">&#127942; ' + streak + ' giorni consecutivi!</span>';
+          } else {
+            el.classList.add('hidden');
+          }
+        }
+
+        function renderChart() {
+          var week = Store.last7();
+          var labels = week.map(function (d) { return d.label; });
+          var vals   = week.map(function (d) { return d.count; });
+          if (chart) {
+            chart.data.labels = labels;
+            chart.data.datasets[0].data = vals;
+            chart.update('active');
+            return;
+          }
+          var ctx = $('statsChart').getContext('2d');
+          chart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+              labels: labels,
+              datasets: [{
+                data: vals,
+                backgroundColor: function (c) {
+                  var g = c.chart.ctx.createLinearGradient(0, 0, 0, 176);
+                  g.addColorStop(0, 'rgba(249,115,22,0.8)');
+                  g.addColorStop(1, 'rgba(249,115,22,0.05)');
+                  return g;
+                },
+                borderColor: 'rgba(249,115,22,0.45)',
+                borderWidth: 1, borderRadius: 4, borderSkipped: false
+              }]
+            },
+            options: {
+              responsive: true, maintainAspectRatio: true,
+              plugins: {
+                legend: { display: false },
+                tooltip: {
+                  backgroundColor: '#1e293b',
+                  borderColor: 'rgba(249,115,22,0.22)', borderWidth: 1,
+                  titleColor: '#64748b', bodyColor: '#fb923c',
+                  titleFont: { family: 'DM Mono', size: 10 },
+                  bodyFont:  { family: 'DM Mono', size: 13, weight: '500' },
+                  padding: 10,
+                  callbacks: { label: function (c) { return '  ' + c.raw + ' sessioni'; } }
+                }
+              },
+              scales: {
+                x: { grid: { color: 'rgba(51,65,85,0.45)', drawBorder: false }, ticks: { color: '#475569', font: { family: 'DM Mono', size: 10 } }, border: { display: false } },
+                y: { beginAtZero: true, grid: { color: 'rgba(51,65,85,0.45)', drawBorder: false }, ticks: { color: '#475569', font: { family: 'DM Mono', size: 10 }, stepSize: 1, precision: 0 }, border: { display: false } }
+              },
+              animation: { duration: 500, easing: 'easeOutQuart' }
+            }
+          });
+        }
+
+        return { render: render };
+      })();
+
+      // ================================================================
+      // TIMER
+      // ================================================================
+      var Timer = (function () {
+        var MODES = {
+          work:  { label: 'Sessione di Focus', sec: 25*60, cls: '',                dot: '#f97316', btnStart: 'Inizia Focus',  btnPause: 'Metti in Pausa',   btnResume: 'Riprendi Focus'  },
+          short: { label: 'Pausa Breve',       sec:  5*60, cls: 'break-mode',      dot: '#06b6d4', btnStart: 'Inizia Pausa',  btnPause: 'Interrompi',       btnResume: 'Riprendi Pausa'  },
+          long:  { label: 'Pausa Lunga',       sec: 15*60, cls: 'long-break-mode', dot: '#a78bfa', btnStart: 'Inizia Riposo', btnPause: 'Interrompi',       btnResume: 'Riprendi Riposo' }
+        };
+        var C = 2 * Math.PI * 108;
+
+        var mode = 'work', total = MODES.work.sec, remain = total;
+        var running = false, iv = null, pomCount = 0, sesNum = 1, activeId = null;
+
+        function draw() {
+          var str = formatTime(remain);
+          $('timerDisplay').textContent    = str;
+          document.title                   = str + ' | ProdTracker';
+          $('timerPhaseLabel').textContent = MODES[mode].label;
+
+          $('timerRing').style.strokeDashoffset = C * (1 - remain / total);
+          $('timerRing').className = 'timer-ring-progress ' + MODES[mode].cls;
+
+          var btn = $('startPauseBtn'), lbl = $('startPauseBtnLabel');
+          btn.className = btn.className.replace(/state-\w+/g, '').trim();
+          if (running) {
+            btn.className += ' state-pause';
+            lbl.textContent = MODES[mode].btnPause;
+          } else if (remain < total) {
+            btn.className += ' state-resume';
+            lbl.textContent = MODES[mode].btnResume;
+          } else {
+            btn.className += ' state-start';
+            lbl.textContent = MODES[mode].btnStart;
+          }
+
+          $('timerSection').classList.toggle('timer-running', running);
+        }
+
+        function tick() { if (remain <= 0) { finish(); return; } remain--; draw(); }
+
+        function ping() {
+          var el = $('timerPing');
+          el.style.opacity = '1'; el.style.animation = 'ringPing 0.75s ease-out forwards';
+          setTimeout(function () { el.style.opacity = '0'; el.style.animation = ''; }, 900);
+        }
+
+        function finish() {
+          clearInterval(iv); iv = null; running = false; remain = 0; draw();
+
+          if (mode === 'work') {
+            Audio.workEnd();
+            var prevStreak = Store.get().streak;
+            Store.recordPomodoro(activeId);
+            var newStreak = Store.get().streak;
+            pomCount++; sesNum++;
+            $('sessionCount').textContent = '#' + sesNum;
+            ping();
+
+            var next = (pomCount % 4 === 0) ? 'long' : 'short';
+            if (next === 'long') {
+              Toast.show('\uD83C\uDF89', 'Ciclo completato!', '4 sessioni di focus completate. Goditi il riposo lungo da 15 minuti.', 'success', 5000);
+            } else {
+              Toast.show('\u2705', 'Sessione completata!', 'Ottimo lavoro! Prenditi una pausa di 5 minuti.', 'success', 4200);
+            }
+
+            if (newStreak > prevStreak && newStreak > 0) {
+              setTimeout(function () {
+                Toast.show('\uD83D\uDD25', 'Streak aggiornata!', newStreak + ' giorni consecutivi di focus. Continua cos\u00EC!', 'warning', 4500);
+              }, 5200);
+            }
+
+            setTimeout(function () { setMode(next); Stats.render(); Tasks.render(); }, 1600);
+
+          } else {
+            Audio.breakEnd();
+            var endMsg = mode === 'long'
+              ? 'Pausa lunga terminata. Energia ricaricata, pronto per il prossimo ciclo!'
+              : 'Pausa breve terminata. Pronto per il prossimo focus?';
+            Toast.show('\u23F0', 'Pausa terminata', endMsg, 'info', 4000);
+            setTimeout(function () { setMode('work'); }, 1600);
+          }
+        }
+
+        function setMode(m) {
+          clearInterval(iv); iv = null;
+          mode = m; total = MODES[m].sec; remain = total; running = false;
+          draw();
+          document.querySelectorAll('.timer-mode-btn').forEach(function (b) {
+            b.classList.toggle('active', b.dataset.mode === m);
+          });
+          $('modeIndicatorLabel').textContent        = MODES[m].label.split(' ')[0];
+          $('modeIndicatorDot').style.background     = MODES[m].dot;
+        }
+
+        function startPause() {
+          if (running) { clearInterval(iv); iv = null; running = false; }
+          else         { running = true; iv = setInterval(tick, 1000); }
+          draw();
+        }
+        function reset() { clearInterval(iv); iv = null; running = false; remain = total; draw(); }
+        function skip()  {
+          clearInterval(iv); iv = null; running = false;
+          var order = ['work', 'short', 'long'];
+          setMode(order[(order.indexOf(mode) + 1) % 3]);
+        }
+        function setActive(id, name) {
+          activeId = id;
+          if (id && name) { $('activeTaskName').textContent = name; $('activeTaskBadge').classList.remove('hidden'); }
+          else            { $('activeTaskBadge').classList.add('hidden'); $('activeTaskName').textContent = ''; }
+        }
+        function getActive() { return activeId; }
+
+        function init() {
+          $('startPauseBtn').addEventListener('click', startPause);
+          $('resetBtn').addEventListener('click', reset);
+          $('skipBtn').addEventListener('click', skip);
+          document.querySelectorAll('.timer-mode-btn').forEach(function (b) {
+            b.addEventListener('click', function () { setMode(b.dataset.mode); });
+          });
+          draw();
+        }
+
+        return { init: init, setActive: setActive, getActive: getActive };
+      })();
+
+      // ================================================================
+      // TASKS
+      // ================================================================
+      var Tasks = (function () {
+        var filter = 'all';
+        var CAT = {
+          work:     { label: 'Lavoro',    cls: 'cat-work'     },
+          studio:   { label: 'Studio',    cls: 'cat-studio'   },
+          personal: { label: 'Personale', cls: 'cat-personal' }
+        };
+
+        function dots(done, est) {
+          var total = Math.max(done, est, 1), h = '';
+          for (var i = 0; i < total; i++) { h += '<span class="pdot' + (i >= done ? ' empty' : '') + '"></span>'; }
+          return h;
+        }
+
+        function buildEl(task) {
+          var isActive = Timer.getActive() === task.id;
+          var cat  = CAT[task.category] || CAT.work;
+          var done = task.pomodorosCompleted || 0;
+          var est  = task.pomodorosEstimated || 1;
+
+          var div = document.createElement('div');
+          div.className = 'task-item px-5 py-4 flex items-start gap-3 animate-slide-up'
+            + (task.completed ? ' completed-task' : '') + (isActive ? ' active-task' : '');
+          div.dataset.id = task.id;
+
+          var chkCls   = task.completed ? 'border-brand-500' : 'border-slate-600 hover:border-brand-400';
+          var chkStyle = task.completed ? 'background:#f97316;' : '';
+          var chkInner = task.completed
+            ? '<svg class="w-2.5 h-2.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>'
+            : '';
+          var actStyle = isActive ? 'background:rgba(249,115,22,0.13); color:#fb923c;' : 'color:#475569;';
+
+          div.innerHTML =
+            '<button class="complete-btn mt-0.5 shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all ' + chkCls + '" style="' + chkStyle + '">' + chkInner + '</button>'
+            + '<div class="flex-1 min-w-0">'
+            +   '<div class="flex items-center gap-2 flex-wrap">'
+            +     '<span class="task-title text-sm font-body text-slate-200 break-words leading-snug">' + safeHtml(task.title) + '</span>'
+            +     '<span class="' + cat.cls + ' text-[10px] font-display px-2 py-0.5 rounded-full uppercase tracking-wider shrink-0">' + cat.label + '</span>'
+            +   '</div>'
+            +   '<div class="flex items-center gap-1 mt-2">' + dots(done, est) + '<span class="text-[10px] font-display text-slate-600 ml-1 tabular-nums">' + done + '/' + est + '</span></div>'
+            + '</div>'
+            + '<div class="flex items-center gap-1 shrink-0 mt-0.5">'
+            +   '<button class="set-active-btn w-7 h-7 flex items-center justify-center rounded-lg transition-all" style="' + actStyle + '">'
+            +     '<svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>'
+            +   '</button>'
+            +   '<button class="delete-btn w-7 h-7 flex items-center justify-center rounded-lg text-slate-700 hover:text-red-400 transition-all">'
+            +     '<svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>'
+            +   '</button>'
+            + '</div>';
+
+          div.querySelector('.complete-btn').addEventListener('click', function (e) {
+            e.stopPropagation();
+            var cur = Store.get().tasks.find(function (t) { return t.id === task.id; });
+            if (!cur) { return; }
+            var nowDone = !cur.completed;
+            Store.updateTask(task.id, { completed: nowDone });
+            if (nowDone) {
+              div.classList.add('flash-complete');
+              Toast.show('\u2705', 'Task completato!', safeHtml(task.title.slice(0, 45)) + ' portato a termine.', 'success', 3500);
+            }
+            render(); Stats.render();
+          });
+
+          div.querySelector('.set-active-btn').addEventListener('click', function (e) {
+            e.stopPropagation();
+            if (Timer.getActive() === task.id) {
+              Timer.setActive(null, null);
+              Toast.show('\u23F8\uFE0F', 'Focus rimosso', 'Il timer non traccia nessun task.', 'info', 2500);
+            } else {
+              Timer.setActive(task.id, task.title);
+              Toast.show('\uD83C\uDFAF', 'Task in focus', safeHtml(task.title.slice(0, 38)) + ' agganciato al timer.', 'brand', 3000);
+            }
+            render();
+          });
+
+          div.querySelector('.delete-btn').addEventListener('click', function (e) {
+            e.stopPropagation();
+            if (Timer.getActive() === task.id) { Timer.setActive(null, null); }
+            div.style.transition = 'opacity 0.16s ease, transform 0.16s ease';
+            div.style.opacity = '0'; div.style.transform = 'translateX(16px)';
+            setTimeout(function () { Store.deleteTask(task.id); render(); Stats.render(); }, 170);
+          });
+
+          return div;
+        }
+
+        function render() {
+          var all = Store.get().tasks;
+          var visible = all.filter(function (t) {
+            if (filter === 'active')    { return !t.completed; }
+            if (filter === 'completed') { return  t.completed; }
+            return true;
+          });
+          var list = $('taskList'), empty = $('emptyState');
+          list.querySelectorAll('.task-item').forEach(function (el) { el.remove(); });
+          if (visible.length === 0) {
+            empty.classList.remove('hidden');
+          } else {
+            empty.classList.add('hidden');
+            visible.forEach(function (t) { list.appendChild(buildEl(t)); });
+          }
+          var doneCount = all.filter(function (t) { return t.completed; }).length;
+          $('taskCountBadge').textContent   = all.length + ' task';
+          $('completedSummary').textContent = doneCount + (doneCount === 1 ? ' completato' : ' completati');
+        }
+
+        function addTask() {
+          var inp = $('newTaskInput'), title = inp.value.trim();
+          if (!title) {
+            inp.focus();
+            inp.style.borderColor = 'rgba(239,68,68,0.5)';
+            setTimeout(function () { inp.style.borderColor = '#334155'; }, 900);
+            return;
+          }
+          var pomVal = parseInt($('newTaskPomodoros').value, 10) || 1;
+          Store.addTask({
+            id: generateId(), title: title,
+            category: $('newTaskCategory').value || 'work',
+            pomodorosEstimated: Math.max(1, pomVal),
+            pomodorosCompleted: 0, completed: false, createdAt: Date.now()
+          });
+          Toast.show('\u2795', 'Task aggiunto', safeHtml(title.slice(0, 45)) + ' aggiunto alla lista.', 'brand', 2800);
+          inp.value = ''; $('newTaskPomodoros').value = '1'; inp.focus();
+          render(); $('taskList').scrollTop = 0;
+        }
+
+        function init() {
+          $('addTaskBtn').addEventListener('click', addTask);
+          $('newTaskInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') { addTask(); } });
+          document.querySelectorAll('.task-filter').forEach(function (b) {
+            b.addEventListener('click', function () {
+              filter = b.dataset.filter;
+              document.querySelectorAll('.task-filter').forEach(function (x) { x.classList.remove('active'); });
+              b.classList.add('active'); render();
+            });
+          });
+          $('clearCompletedBtn').addEventListener('click', function () {
+            var n = Store.get().tasks.filter(function (t) { return t.completed; }).length;
+            if (n === 0) { Toast.show('\u2139\uFE0F', 'Lista vuota', 'Non ci sono task completati da rimuovere.', 'info', 2500); return; }
+            Store.deleteDone(); render(); Stats.render();
+            Toast.show('\uD83D\uDDD1\uFE0F', 'Lista pulita', n + (n === 1 ? ' task rimosso.' : ' task rimossi.'), 'warning', 3000);
+          });
+          render();
+        }
+
+        return { init: init, render: render };
+      })();
+
+      // ================================================================
+      // BOOT
+      // ================================================================
+      function boot() {
+        Timer.init();
+        Tasks.init();
+        Stats.render();
+
+        $('darkToggleBtn').addEventListener('click', function () {
+          Toast.show('\uD83C\uDF19', 'Dark mode attiva', 'Il tema scuro riduce l\u0027affaticamento visivo durante le sessioni lunghe.', 'info', 3000);
+        });
+
+        document.addEventListener('keydown', function (e) {
+          var tag = document.activeElement.tagName;
+          if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') { return; }
+          if (e.code === 'Space') { e.preventDefault(); $('startPauseBtn').click(); }
+          if (e.code === 'KeyR')  { e.preventDefault(); $('resetBtn').click(); }
+          if (e.code === 'KeyS')  { e.preventDefault(); $('skipBtn').click(); }
+        });
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+      } else {
+        boot();
+      }
+
+    })();
+  </script>
+</body>
+</html>
